@@ -13,10 +13,13 @@ public partial class App : Application
     [STAThread]
     static void Main(string[] args)
     {
+        Perf.Log("--- start");
         // First, before any WPF start-up: Velopack's install/update/uninstall steps run here and exit.
         VelopackApp.Build().Run();
+        Perf.Log("velopack done");
         var app = new App(args);
         app.InitializeComponent();
+        Perf.Log("app resources loaded");
         app.Run();
     }
 
@@ -24,7 +27,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        Perf.Log("--- start");
+        Perf.Log("on startup");
         Perf.TraceBindings();
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);   // CP949: Korean text files and zips
 
@@ -42,7 +45,9 @@ public partial class App : Application
             Perf.Log("unobserved: " + args.Exception);
             args.SetObserved();
         };
-        var notes = SqliteNotesStore.Open(AppPaths.DataFile("notes.db"));
+        SqliteNotesStore notes;
+        using (Perf.Step("notes open"))
+            notes = SqliteNotesStore.Open(AppPaths.DataFile("notes.db"));
         var undo = new UndoHistory();
         var recent = new RecentItems();
         var fileSystem = new LocalFileSystem();
@@ -66,7 +71,9 @@ public partial class App : Application
             Places: new WindowsTreePlaces());
         Perf.Log("services ready");
 
-        var window = new MainWindow(new MainViewModel(services, _args));
+        var vm = new MainViewModel(services, _args);
+        Perf.Log("view model ready");
+        var window = new MainWindow(vm);
         owner.Window = window;
         MainWindow = window;
         window.Show();

@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         DataContext = vm;
         ContentRendered += (_, _) => Perf.Log("first frame on screen");
         InitializeComponent();
+        Perf.Log("window xaml loaded");
 
         ApplyLayout(vm.Settings);
         WireViewModel();
@@ -115,7 +116,8 @@ public partial class MainWindow : Window
         _windowsMenuHover.Tick += WindowsMenuHover_Tick;
         Loaded += async (_, _) =>
         {
-            SetGoMenuIcons();
+            using (Perf.Step("go menu icons"))
+                SetGoMenuIcons();
             // Once the window is up and idle, load the Windows menu's shell extensions in the background.
             _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
             {
