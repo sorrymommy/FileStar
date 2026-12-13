@@ -265,6 +265,9 @@
                 <MenuItem Header="새 탭(_T)" InputGestureText="Ctrl+T" Command="{Binding NewTabCommand}"/>
                 <MenuItem Header="새 폴더(_F)" InputGestureText="Ctrl+Shift+N" Command="{Binding NewFolderCommand}"/>
                 <MenuItem Header="탭 닫기(_W)" InputGestureText="Ctrl+W" Command="{Binding CloseActiveTabCommand}"/>
+                <MenuItem Header="탭을 왼쪽으로 이동(_L)" InputGestureText="Ctrl+Shift+PageUp" Command="{Binding MoveTabLeftCommand}" CommandParameter="{Binding ActiveTab}"/>
+                <MenuItem Header="탭을 오른쪽으로 이동(_R)" InputGestureText="Ctrl+Shift+PageDown" Command="{Binding MoveTabRightCommand}" CommandParameter="{Binding ActiveTab}"/>
+                <MenuItem Header="탭 별칭 지정(_A)…" Command="{Binding TabAliasCommand}" CommandParameter="{Binding ActiveTab}"/>
                 <Separator/>
                 <MenuItem Header="현재 폴더를 Windows 탐색기에서 열기" Command="{Binding OpenCurrentInExplorerCommand}"/>
                 <Separator/>
@@ -538,10 +541,11 @@
         </Grid>
 
         <!-- Tabs -->
-        <Border Grid.Row="2" Background="{DynamicResource Th.TabStrip.Bg}" BorderBrush="{DynamicResource Th.Border}" BorderThickness="0,1,0,0" Padding="4,0">
+        <Border Grid.Row="2" Background="{DynamicResource Th.TabStrip.Bg}" BorderBrush="{DynamicResource Th.Border}" BorderThickness="0,1,0,0" Padding="4,0"
+                AllowDrop="True" DragOver="TabStrip_DragOver" Drop="TabStrip_Drop" PreviewMouseLeftButtonDown="TabStrip_PreviewMouseLeftButtonDown">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
-                    <ItemsControl ItemsSource="{Binding Tabs}">
+                    <ItemsControl x:Name="TabStrip" ItemsSource="{Binding Tabs}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Orientation="Horizontal"/>
@@ -550,11 +554,33 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:BrowserTab}">
                                 <Border x:Name="TabBorder" Background="{DynamicResource Th.Tab.Bg}" CornerRadius="4,4,0,0" Margin="0,4,2,0" Padding="8,4,4,4"
-                                        ToolTip="{Binding FullPath}" Cursor="Hand" MouseUp="Tab_MouseUp">
+                                        ToolTip="{Binding ToolTip}" Cursor="Hand" MouseUp="Tab_MouseUp"
+                                        PreviewMouseLeftButtonDown="Tab_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="Tab_PreviewMouseLeftButtonUp" MouseMove="Tab_MouseMove"
+                                        AllowDrop="True" DragOver="TabStrip_DragOver" Drop="TabStrip_Drop"
+                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
                                     <Border.InputBindings>
                                         <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding}"
                                                       Command="{Binding DataContext.ActivateTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                        <MouseBinding MouseAction="LeftDoubleClick" CommandParameter="{Binding}"
+                                                      Command="{Binding DataContext.TabAliasCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
                                     </Border.InputBindings>
+                                    <!-- A menu is outside the visual tree: it takes the tab from its placement target, and the window's ViewModel from the tab's Tag -->
+                                    <Border.ContextMenu>
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="별칭 지정(_A)…" CommandParameter="{Binding}"
+                                                      Command="{Binding PlacementTarget.Tag.TabAliasCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="별칭 지우기(_D)" CommandParameter="{Binding}"
+                                                      Command="{Binding PlacementTarget.Tag.ClearTabAliasCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <Separator/>
+                                            <MenuItem Header="왼쪽으로 이동(_L)" InputGestureText="Ctrl+Shift+PageUp" CommandParameter="{Binding}"
+                                                      Command="{Binding PlacementTarget.Tag.MoveTabLeftCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <MenuItem Header="오른쪽으로 이동(_R)" InputGestureText="Ctrl+Shift+PageDown" CommandParameter="{Binding}"
+                                                      Command="{Binding PlacementTarget.Tag.MoveTabRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            <Separator/>
+                                            <MenuItem Header="탭 닫기(_W)" InputGestureText="Ctrl+W" CommandParameter="{Binding}"
+                                                      Command="{Binding PlacementTarget.Tag.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
                                     <StackPanel Orientation="Horizontal">
                                         <Image Source="{Binding Icon}" Width="16" Height="16" Margin="0,0,5,0"/>
                                         <TextBlock x:Name="TabTitle" Text="{Binding Title}" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>

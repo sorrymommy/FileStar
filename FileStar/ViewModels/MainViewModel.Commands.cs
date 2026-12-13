@@ -21,6 +21,10 @@ public sealed partial class MainViewModel
     public ICommand ActivateTabCommand { get; private set; } = null!;
     public ICommand CloseTabCommand { get; private set; } = null!;
     public ICommand PinTabCommand { get; private set; } = null!;
+    public ICommand MoveTabLeftCommand { get; private set; } = null!;
+    public ICommand MoveTabRightCommand { get; private set; } = null!;
+    public ICommand TabAliasCommand { get; private set; } = null!;
+    public ICommand ClearTabAliasCommand { get; private set; } = null!;
     public ICommand NewWindowCommand { get; private set; } = null!;
     public ICommand OpenCurrentInExplorerCommand { get; private set; } = null!;
     public ICommand OpenSearchCommand { get; private set; } = null!;
@@ -90,6 +94,10 @@ public sealed partial class MainViewModel
         });
         CloseTabCommand = new RelayCommand<BrowserTab>(CloseTab);
         PinTabCommand = new RelayCommand<BrowserTab>(TogglePin);
+        MoveTabLeftCommand = new RelayCommand<BrowserTab>(tab => ShiftTab(tab, -1), tab => CanShiftTab(tab, -1));
+        MoveTabRightCommand = new RelayCommand<BrowserTab>(tab => ShiftTab(tab, 1), tab => CanShiftTab(tab, 1));
+        TabAliasCommand = new RelayCommand<BrowserTab>(AskTabAlias);
+        ClearTabAliasCommand = new RelayCommand<BrowserTab>(tab => SetTabAlias(tab, null), tab => tab.HasAlias);
         NewWindowCommand = new RelayCommand(OpenNewWindow);
         OpenCurrentInExplorerCommand = new RelayCommand(() => _s.Shell.OpenInExplorer(_active.FullPath, select: false));
         OpenSearchCommand = new RelayCommand(OpenSearch);

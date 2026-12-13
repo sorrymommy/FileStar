@@ -89,6 +89,52 @@ public sealed class ViewTests : IDisposable
     });
 
     [Fact]
+    public void A_tab_shows_its_alias_and_its_menu_reaches_the_commands() => WpfThread.Run(async () =>
+    {
+        var vm = new MainViewModel(_t.Services, new[] { _t.Files.Path, _t.Files.Combine("Alpha") });
+        var window = new MainWindow(vm);
+        await AssertNoBindingErrors(window, async () =>
+        {
+            await Wait.Until(() => vm.FileList.View != null && vm.FileList.LoadingMessage == null, "the list");
+            vm.SetTabAlias(vm.Tabs[0], "작업 중");
+            await WpfThread.Settle(100);
+
+            var titles = Descendants<TextBlock>(window).Where(t => t.Name == "TabTitle").ToList();
+            Assert.Equal(new[] { "작업 중", "Alpha" }, titles.Select(t => t.Text));
+
+            // The menu's bindings only resolve once it opens (it is outside the window's visual tree).
+            var tab = titles[0].FindAncestor<Border>()!;
+            Assert.Equal($"작업 중\n{_t.Files.Path}", tab.ToolTip);
+            var menu = tab.ContextMenu!;
+            menu.PlacementTarget = tab;
+            menu.IsOpen = true;
+            await WpfThread.Settle(200);
+            var items = menu.Items.OfType<MenuItem>().ToList();
+            Assert.Equal(5, items.Count);
+            Assert.All(items, item => Assert.NotNull(item.Command));
+            Assert.All(items, item => Assert.Same(vm.Tabs[0], item.CommandParameter));
+            Assert.False(items.Single(i => (string)i.Header == "왼쪽으로 이동(_L)").IsEnabled);
+
+            items.Single(i => (string)i.Header == "오른쪽으로 이동(_R)").Command.Execute(vm.Tabs[0]);
+            menu.IsOpen = false;
+            await WpfThread.Settle(100);
+            Assert.Equal(new[] { "Alpha", "작업 중" }, Descendants<TextBlock>(window).Where(t => t.Name == "TabTitle").Select(t => t.Text));
+        });
+    });
+
+    static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T match)
+                yield return match;
+            foreach (var nested in Descendants<T>(child))
+                yield return nested;
+        }
+    }
+
+    [Fact]
     public void A_folder_inside_a_hidden_folder_stays_open() => WpfThread.Run(async () =>
     {
         // The tree can't list it; selecting the nearest node instead made the real tree navigate away to that node.
