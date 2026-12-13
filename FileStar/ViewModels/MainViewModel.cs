@@ -180,14 +180,16 @@ public sealed partial class MainViewModel : ObservableObject
         }
         var startPaths = _startPaths.Where(Openable).ToList();
         var pinned = new HashSet<int>(Settings.PinnedTabs ?? new());
+        var aliases = Settings.TabAliases ?? new();
         var paths = startPaths.Count > 0
-            ? startPaths.Select(p => (Path: p, Pinned: false)).ToList()
-            : Settings.Tabs.Select((p, i) => (Path: p, Pinned: pinned.Contains(i))).Where(t => Openable(t.Path)).ToList();
+            ? startPaths.Select(p => (Path: p, Pinned: false, Alias: (string?)null)).ToList()
+            : Settings.Tabs.Select((p, i) => (Path: p, Pinned: pinned.Contains(i), Alias: aliases.ElementAtOrDefault(i)))
+                .Where(t => Openable(t.Path)).ToList();
         if (paths.Count == 0)
-            paths.Add((Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), false));
+            paths.Add((Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), false, null));
         Perf.Log("tabs checked");
-        foreach (var (path, isPinned) in paths)
-            Tabs.Add(new BrowserTab(Locations.Canonical(path)) { IsPinned = isPinned });
+        foreach (var (path, isPinned, alias) in paths)
+            Tabs.Add(new BrowserTab(Locations.Canonical(path)) { IsPinned = isPinned, Alias = alias });
         int active = startPaths.Count > 0 ? 0 : Math.Clamp(Settings.ActiveTab, 0, Tabs.Count - 1);
         ActivateTab(Tabs[active]);
         Perf.Log("active tab shown");
@@ -331,6 +333,39 @@ public sealed partial class MainViewModel : ObservableObject
     void TogglePin(BrowserTab tab)
     {
         tab.IsPinned = !tab.IsPinned;
+        RequestSave();
+    }
+
+    /// <summary>Puts <paramref name="tab"/> at <paramref name="index"/> in the strip (past either end: at that end).</summary>
+    public void MoveTab(BrowserTab tab, int index)
+    {
+        int from = Tabs.IndexOf(tab);
+        int to = Math.Clamp(index, 0, Tabs.Count - 1);
+        if (from < 0 || from == to)
+            return;
+        Tabs.Move(from, to);
+        RequestSave();
+    }
+
+    /// <summary>One place left (-1) or right (+1); the first and last tabs stay at their end.</summary>
+    public void ShiftTab(BrowserTab tab, int step) => MoveTab(tab, Tabs.IndexOf(tab) + step);
+
+    bool CanShiftTab(BrowserTab tab, int step) => Tabs.IndexOf(tab) is int index && index >= 0 && index + step >= 0 && index + step < Tabs.Count;
+
+    /// <summary>Asks for the tab's alias (별칭). Cancelling or leaving it empty changes nothing; 별칭 지우기 removes it.</summary>
+    public void AskTabAlias(BrowserTab tab)
+    {
+        if (_s.Dialogs.Ask("탭 별칭", $"'{tab.LocationName}' 탭에 붙일 별칭 ({BrowserTab.MaxAliasLength}자까지):", tab.Alias ?? tab.LocationName) is not string alias)
+            return;
+        // Enter on the suggested folder name isn't an alias: it would freeze that name on a tab that moves on.
+        if (!tab.HasAlias && alias == tab.LocationName)
+            return;
+        SetTabAlias(tab, alias);
+    }
+
+    public void SetTabAlias(BrowserTab tab, string? alias)
+    {
+        tab.Alias = alias;
         RequestSave();
     }
 
@@ -695,7 +730,7 @@ public sealed partial class MainViewModel : ObservableObject
     string? InfoFolder => IsDualActive ? Dual.Folder : InVirtual ? null : _active.FullPath;
 
     ImageSource? InfoIcon => IsDualActive ? ShellInfo.GetIcon(Dual.Folder, true) : _active.Icon;
-    string InfoTitle => IsDualActive ? Locations.DisplayName(Dual.Folder) : _active.Title;
+    string InfoTitle => IsDualActive ? Locations.DisplayName(Dual.Folder) : _active.LocationName;
 
     /// <summary>Points the memo/tag editor at the selected item, or at the current folder when nothing is selected.</summary>
     void UpdateInfoPane()

@@ -172,6 +172,128 @@ public sealed class MainViewModelTests : IDisposable
     });
 
     [Fact]
+    public void Tabs_move_left_and_right_and_stop_at_the_ends() => WpfThread.Run(async () =>
+    {
+        var vm = await StartAsync();
+        var first = vm.ActiveTab;
+        vm.NewTab(_t.Files.Combine("Alpha"));
+        await Loaded(vm);
+        var second = vm.ActiveTab;
+        vm.NewTab(Locations.ThisPc);
+        await Loaded(vm);
+        var third = vm.ActiveTab;
+
+        Assert.False(vm.MoveTabLeftCommand.CanExecute(first));
+        Assert.False(vm.MoveTabRightCommand.CanExecute(third));
+
+        vm.MoveTabLeftCommand.Execute(third);
+        Assert.Equal(new[] { first, third, second }, vm.Tabs);
+        vm.MoveTabRightCommand.Execute(first);
+        Assert.Equal(new[] { third, first, second }, vm.Tabs);
+
+        vm.MoveTab(third, 99);   // dropped after the last tab
+        Assert.Equal(new[] { first, second, third }, vm.Tabs);
+        vm.MoveTab(third, 0);    // dropped on the first tab
+        Assert.Equal(new[] { third, first, second }, vm.Tabs);
+        vm.ShiftTab(third, -1);  // already first
+        Assert.Equal(new[] { third, first, second }, vm.Tabs);
+        vm.MoveTab(new BrowserTab(_t.Files.Path), 0);   // not one of this window's tabs
+        Assert.Equal(3, vm.Tabs.Count);
+
+        Assert.Same(third, vm.ActiveTab);   // moving a tab doesn't switch tabs
+        Assert.True(third.IsActive);
+    });
+
+    [Fact]
+    public void A_tab_alias_replaces_the_folder_name_until_it_is_cleared() => WpfThread.Run(async () =>
+    {
+        var vm = await StartAsync();
+        var tab = vm.ActiveTab;
+        string folderName = tab.Title;
+        Assert.False(vm.ClearTabAliasCommand.CanExecute(tab));
+
+        _t.Dialogs.Inputs.Enqueue(folderName);   // Enter on the suggested name
+        vm.TabAliasCommand.Execute(tab);
+        Assert.False(tab.HasAlias);
+
+        _t.Dialogs.Inputs.Enqueue("  작업 중  ");
+        vm.TabAliasCommand.Execute(tab);
+        Assert.Equal("작업 중", tab.Title);
+        Assert.Equal($"작업 중\n{_t.Files.Path}", tab.ToolTip);
+
+        vm.Navigate(_t.Files.Combine("Alpha"));
+        await Loaded(vm);
+        Assert.Equal("작업 중", tab.Title);   // the alias stays as the tab moves on
+        Assert.Equal("Alpha", tab.LocationName);
+        Assert.EndsWith(@"\Alpha - FileStar", vm.Title);
+
+        vm.TabAliasCommand.Execute(tab);    // cancelled: unchanged
+        Assert.Equal("작업 중", tab.Title);
+
+        vm.ClearTabAliasCommand.Execute(tab);
+        Assert.False(tab.HasAlias);
+        Assert.Equal("Alpha", tab.Title);
+        Assert.Equal(_t.Files.Combine("Alpha"), tab.ToolTip);
+        Assert.NotEqual(folderName, tab.Title);
+    });
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData(" 보고서 ", "보고서")]
+    [InlineData("\u200B\u202E", null)]
+    [InlineData("\u202Etxt.exe\u2028", "txt.exe")]
+    [InlineData("첫 줄\r\n둘째\t줄", "첫 줄  둘째 줄")]
+    public void A_tab_alias_is_one_trimmed_line(string? typed, string? expected) =>
+        Assert.Equal(expected, BrowserTab.NormalizeAlias(typed));
+
+    [Fact]
+    public void A_tab_alias_is_cut_to_its_limit_without_splitting_an_emoji()
+    {
+        Assert.Equal(new string('가', BrowserTab.MaxAliasLength), BrowserTab.NormalizeAlias(new string('가', 500)));
+        string cut = BrowserTab.NormalizeAlias(new string('가', BrowserTab.MaxAliasLength - 1) + "😀")!;
+        Assert.Equal(new string('가', BrowserTab.MaxAliasLength - 1), cut);
+    }
+
+    [Fact]
+    public void Tab_order_aliases_and_pins_are_restored_together() => WpfThread.Run(async () =>
+    {
+        var vm = await StartAsync();
+        vm.NewTab(_t.Files.Combine("Alpha"));
+        await Loaded(vm);
+        var alpha = vm.ActiveTab;
+        vm.SetTabAlias(alpha, "알파");
+        vm.PinTabCommand.Execute(alpha);
+        vm.MoveTab(alpha, 0);
+        vm.SaveSettings();
+
+        var saved = _t.Settings.Load();
+        Assert.Equal(new[] { _t.Files.Combine("Alpha"), _t.Files.Path }, saved.Tabs);
+        Assert.Equal(new string?[] { "알파", null }, saved.TabAliases);
+        Assert.Equal(new[] { 0 }, saved.PinnedTabs);
+        Assert.Equal(0, saved.ActiveTab);
+
+        // A tab whose folder is gone is dropped; the others keep their own alias and pin.
+        saved.Tabs.Insert(0, _t.Files.Combine("gone"));
+        saved.TabAliases!.Insert(0, "없는 폴더");
+        saved.PinnedTabs = new() { 1 };
+        saved.TabAliases.Add(new string('x', 500) + "\n");   // hand-edited settings: one more alias than tabs, too long
+        _t.Settings.Save(saved);
+
+        var restored = new MainViewModel(_t.Services, Array.Empty<string>());
+        restored.Start();
+        await Loaded(restored);
+        Assert.Equal(new[] { "알파", Path.GetFileName(_t.Files.Path) }, restored.Tabs.Select(t => t.Title));
+        Assert.Equal(new[] { true, false }, restored.Tabs.Select(t => t.IsPinned));
+
+        restored.SetTabAlias(restored.Tabs[0], null);
+        restored.LayoutProvider = vm.LayoutProvider;
+        restored.SaveSettings();
+        Assert.Null(_t.Settings.Load().TabAliases);
+    });
+
+    [Fact]
     public void A_new_folder_is_renamed_in_place_and_undone_step_by_step() => WpfThread.Run(async () =>
     {
         var vm = await StartAsync();

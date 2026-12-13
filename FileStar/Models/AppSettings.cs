@@ -10,6 +10,9 @@ public sealed class AppSettings
 
     /// <summary>Indexes (into <see cref="Tabs"/>) of the pinned tabs.</summary>
     public List<int>? PinnedTabs { get; set; } = new();
+
+    /// <summary>The alias (별칭) of each tab, in the order of <see cref="Tabs"/>; null for a tab without one, or when no tab has one.</summary>
+    public List<string?>? TabAliases { get; set; }
     public bool ShowHidden { get; set; }
     public double TreeWidth { get; set; } = 320;
     public double Width { get; set; } = 1400;

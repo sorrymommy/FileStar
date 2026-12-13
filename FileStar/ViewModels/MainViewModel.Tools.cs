@@ -268,6 +268,8 @@ public sealed partial class MainViewModel
 
         [창 · 탭]
         Ctrl+N  새 창    Ctrl+T  새 탭    Ctrl+W  탭 닫기    Ctrl+Tab  다음 탭
+        Ctrl+Shift+PageUp / PageDown  탭을 왼쪽 / 오른쪽으로 옮기기 (탭을 끌어서도 옮깁니다)
+        탭 더블클릭  탭 별칭 지정 (오른쪽 클릭 메뉴에서 지우기)
 
         [창 영역]
         Alt+P  미리보기    Alt+Shift+P  속성    Ctrl+Shift+E  트리를 현재 폴더까지 펼치기

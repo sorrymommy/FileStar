@@ -33,6 +33,7 @@ public sealed partial class MainViewModel
             Tabs = Tabs.Select(t => t.FullPath).ToList(),
             ActiveTab = Tabs.IndexOf(_active),
             PinnedTabs = Tabs.Select((t, i) => t.IsPinned ? i : -1).Where(i => i >= 0).ToList(),
+            TabAliases = Tabs.Any(t => t.HasAlias) ? Tabs.Select(t => t.Alias).ToList() : null,
             Left = layout.Left,
             Top = layout.Top,
             Width = layout.Width,

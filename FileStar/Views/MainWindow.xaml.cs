@@ -262,6 +262,8 @@ public partial class MainWindow : Window
         else if (ctrl && key == Key.W) _vm.CloseTab(_vm.ActiveTab);
         else if (ctrl && key == Key.Tab) _vm.CycleTab(1);
         else if (ctrlShift && key == Key.Tab) _vm.CycleTab(-1);
+        else if (ctrlShift && key == Key.PageUp) _vm.ShiftTab(_vm.ActiveTab, -1);
+        else if (ctrlShift && key == Key.PageDown) _vm.ShiftTab(_vm.ActiveTab, 1);
         // Panes
         else if (alt && key == Key.P) _vm.ToggleInfoTab(MainViewModel.PreviewTab);
         else if (altShift && key == Key.P) _vm.ToggleInfoTab(MainViewModel.PropertiesTab);
@@ -539,6 +541,88 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton == MouseButton.Middle && sender is FrameworkElement { DataContext: BrowserTab tab })
             _vm.CloseTabCommand.Execute(tab);
+    }
+
+    // ───────────── Dragging a tab to another place in the strip ─────────────
+
+    /// <summary>Marks a drag as a tab of this window. The tab itself stays in <see cref="_draggedTab"/>: nothing is read out of drag data, which another program could have put there.</summary>
+    const string TabDragFormat = "FileStar.Tab";
+
+    BrowserTab? _pressedTab, _draggedTab;
+    Point _tabPressPoint;
+
+    // Tunnels to the strip before the tab: a press anywhere in the strip forgets an earlier one that never saw its release
+    // (a double-click opens the alias prompt, which takes the mouse-up).
+    void TabStrip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) => _pressedTab = null;
+
+    void Tab_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Not from the pin and close buttons: a press there is a click on them.
+        if ((e.OriginalSource as DependencyObject).FindAncestor<Button>() != null)
+            return;
+        _pressedTab = (sender as FrameworkElement)?.DataContext as BrowserTab;
+        _tabPressPoint = e.GetPosition(this);
+    }
+
+    void Tab_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => _pressedTab = null;
+
+    void Tab_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressedTab is not BrowserTab tab)
+            return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            _pressedTab = null;
+            return;
+        }
+        var delta = e.GetPosition(this) - _tabPressPoint;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+        // The tab that was pressed, even if a quick move already left it for its neighbour.
+        _pressedTab = null;
+        _draggedTab = tab;
+        try
+        {
+            DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(TabDragFormat, ""), DragDropEffects.Move);
+        }
+        finally
+        {
+            _draggedTab = null;
+        }
+    }
+
+    /// <summary>The tab being dragged, if the drag is one this window started.</summary>
+    BrowserTab? DraggedTab(DragEventArgs e) =>
+        e.Data.GetDataPresent(TabDragFormat) && _draggedTab is { } tab && _vm.Tabs.Contains(tab) ? tab : null;
+
+    // Files and anything else can't be dropped on the strip.
+    void TabStrip_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = DraggedTab(e) == null ? DragDropEffects.None : DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    // On a tab: takes that tab's place. Between or above tabs: the nearest one's. After the last: goes last.
+    void TabStrip_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (DraggedTab(e) is not BrowserTab dragged)
+            return;
+        int index = sender is FrameworkElement { DataContext: BrowserTab target } ? _vm.Tabs.IndexOf(target) : TabIndexAt(e.GetPosition(TabStrip).X);
+        _vm.MoveTab(dragged, index);
+    }
+
+    /// <summary>The tab at or right after <paramref name="x"/> (in the strip's coordinates); the last one beyond them all.</summary>
+    int TabIndexAt(double x)
+    {
+        for (int i = 0; i < _vm.Tabs.Count; i++)
+        {
+            if (TabStrip.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement container &&
+                x < container.TranslatePoint(new Point(container.ActualWidth, 0), TabStrip).X)
+                return i;
+        }
+        return _vm.Tabs.Count - 1;
     }
 
     void TagChip_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
