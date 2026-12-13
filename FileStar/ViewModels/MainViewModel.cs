@@ -158,11 +158,26 @@ public sealed partial class MainViewModel : ObservableObject
             _ui.Post(_ => action(), null);
     }
 
+    /// <summary>Steps that also run on every navigation are traced only when this slow, to keep the log readable.</summary>
+    const long SlowStepMs = 20;
+
+    /// <summary>
+    /// "Z:\ 보고서", "UNC 보고서": enough to tell which kind of location was slow, without the user name or the
+    /// server and share names a full path would put in a log that may be attached to a bug report.
+    /// </summary>
+    static string TraceLabel(string path) =>
+        $"{(Locations.IsUnc(path) ? "UNC" : Path.GetPathRoot(path))} {Path.GetFileName(path.TrimEnd('\\'))}".Trim();
+
     /// <summary>Opens the start-up tabs (command-line folders, or the saved session) and the second list if it was open.</summary>
     public void Start()
     {
-        Tree.Build();
-        static bool Openable(string path) => Locations.IsVirtual(path) || Locations.IsFolder(path);
+        using (Perf.Step("tree build"))
+            Tree.Build();
+        static bool Openable(string path)
+        {
+            using (Perf.Step(Perf.Enabled ? "tab check " + TraceLabel(path) : "", SlowStepMs))
+                return Locations.IsVirtual(path) || Locations.IsFolder(path);
+        }
         var startPaths = _startPaths.Where(Openable).ToList();
         var pinned = new HashSet<int>(Settings.PinnedTabs ?? new());
         var aliases = Settings.TabAliases ?? new();
@@ -172,12 +187,17 @@ public sealed partial class MainViewModel : ObservableObject
                 .Where(t => Openable(t.Path)).ToList();
         if (paths.Count == 0)
             paths.Add((Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), false, null));
+        Perf.Log("tabs checked");
         foreach (var (path, isPinned, alias) in paths)
             Tabs.Add(new BrowserTab(Locations.Canonical(path)) { IsPinned = isPinned, Alias = alias });
         int active = startPaths.Count > 0 ? 0 : Math.Clamp(Settings.ActiveTab, 0, Tabs.Count - 1);
         ActivateTab(Tabs[active]);
+        Perf.Log("active tab shown");
         if (Settings.DualPaneVisible)
+        {
             SetDualPane(true, Settings.DualPanePath);
+            Perf.Log("dual pane shown");
+        }
     }
 
     // ── Window chrome ──
@@ -440,7 +460,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
         UpdateTitle();
         RestoreAddress();
-        Crumbs = BuildCrumbs(path);
+        using (Perf.Step("crumbs", SlowStepMs))
+            Crumbs = BuildCrumbs(path);
         OnPropertyChanged(nameof(MainPaneTitle));
         OnPropertyChanged(nameof(MainPaneToolTip));
         OnPropertyChanged(nameof(IsResultList));
@@ -453,9 +474,12 @@ public sealed partial class MainViewModel : ObservableObject
             _s.Recent.AddFolder(path);
         RequestSave();
 
-        Tree.Sync(path);
-        Watch(path);
-        Status.ShowDrive(path);
+        using (Perf.Step("tree sync", SlowStepMs))
+            Tree.Sync(path);
+        using (Perf.Step("folder watch", SlowStepMs))
+            Watch(path);
+        using (Perf.Step("drive space", SlowStepMs))
+            Status.ShowDrive(path);
         _ = LoadFilesAsync(path, selectName == null ? null : new[] { selectName });
     }
 
